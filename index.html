@@ -13,7 +13,7 @@
     user-select: none; -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
-  #game { display: block; width: 100vw; height: 100vh; cursor: none; touch-action: none; }
+  #game { display: block; width: 100vw; height: 100vh; height: 100dvh; cursor: none; touch-action: none; }
   input { user-select: text; -webkit-user-select: text; }
   .btn, .linkbtn { touch-action: manipulation; }
   .overlay {
@@ -131,8 +131,17 @@
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let W = 0, H = 0;
-function resize() { W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
-addEventListener('resize', resize); resize();
+let paddle = null;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const PADDLE_BOTTOM = isTouch ? 140 : 60; // на телефоне платформа выше — чтобы не прятаться за панелью браузера
+function resize() {
+  W = canvas.width = innerWidth;
+  H = canvas.height = window.visualViewport ? Math.round(visualViewport.height) : innerHeight;
+  if (paddle) paddle.y = H - PADDLE_BOTTOM;
+}
+addEventListener('resize', resize);
+if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+resize();
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -268,7 +277,7 @@ async function submitScore() {
 
 // ===== игра =====
 const state = { running: false, level: 1, score: 0, lives: 3, combo: 0 };
-let paddle, balls, bricks, powerups, particles, effects, launched;
+let balls, bricks, powerups, particles, effects, launched;
 
 const BRICK_COLORS = ['#ff5e8a', '#ffd75e', '#3dffb5', '#4df3ff', '#b96bff'];
 const POWERUPS = [
@@ -290,7 +299,6 @@ addEventListener('keyup', e => keys[e.code] = false);
 canvas.addEventListener('mousedown', () => { if (state.running && !launched) launchBall(); });
 
 // сенсорное управление: палец двигает платформу, короткий тап запускает мяч
-const isTouch = matchMedia('(pointer: coarse)').matches;
 let touchStart = null;
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
@@ -337,14 +345,14 @@ function buildLevel(n) {
 }
 
 function resetPaddleAndBall() {
-  paddle = { w: 130, h: 14, x: W / 2 - 65, y: H - 60, wideTimer: 0 };
+  paddle = { w: 130, h: 14, x: W / 2 - 65, y: H - PADDLE_BOTTOM, wideTimer: 0 };
   balls = [makeBall()];
   launched = false;
 }
 function makeBall(x, y, angle) {
   const speed = (Math.min(W, H) < 600 ? 320 : 380) + (state.level - 1) * 30;
   return {
-    x: x ?? W / 2, y: y ?? H - 80, r: 8,
+    x: x ?? W / 2, y: y ?? H - PADDLE_BOTTOM - 20, r: 8,
     vx: angle !== undefined ? Math.cos(angle) * speed : 0,
     vy: angle !== undefined ? Math.sin(angle) * speed : 0,
     speed, trail: [],
@@ -477,7 +485,7 @@ function update(dt) {
         state.lives--;
         state.combo = 0;
         if (state.lives <= 0) {
-          burst(W / 2, H - 60, '#ff5e8a', 40);
+          burst(W / 2, paddle.y, '#ff5e8a', 40);
           gameOverScreen();
           return;
         }
@@ -611,7 +619,7 @@ function render() {
     ctx.fillStyle = 'rgba(230, 232, 255, 0.75)';
     ctx.font = '600 16px Segoe UI';
     ctx.textAlign = 'center';
-    ctx.fillText(isTouch ? 'Тап — запустить мяч' : 'Клик или Пробел — запустить мяч', W / 2, H - 110);
+    ctx.fillText(isTouch ? 'Тап — запустить мяч' : 'Клик или Пробел — запустить мяч', W / 2, paddle.y - 50);
   }
 
   ctx.textAlign = 'left';
