@@ -2,13 +2,20 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Neon Breaker</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #07071a; }
-  body { font-family: 'Segoe UI', system-ui, sans-serif; }
-  #game { display: block; width: 100vw; height: 100vh; cursor: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #07071a; overscroll-behavior: none; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game { display: block; width: 100vw; height: 100vh; cursor: none; touch-action: none; }
+  input { user-select: text; -webkit-user-select: text; }
+  .btn, .linkbtn { touch-action: manipulation; }
   .overlay {
     position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 16px;
@@ -59,6 +66,18 @@
   .dim { color: #9aa0c8; font-size: 15px; }
   .linkbtn { background: none; border: none; color: #7d84b0; cursor: pointer; font-size: 14px; text-decoration: underline; }
   .linkbtn:hover { color: #c3c8ef; }
+  @media (max-width: 620px) {
+    .overlay { gap: 12px; padding: 24px 14px; justify-content: flex-start; }
+    .title { font-size: 34px; letter-spacing: 2px; }
+    .subtitle { font-size: 13.5px; }
+    .greet { font-size: 17px; }
+    .stats { font-size: 15px; }
+    .btn { padding: 12px 30px; font-size: 16px; }
+    .panels { flex-direction: column; width: 100%; max-width: 360px; }
+    .panel { min-width: 0; }
+    .legend { gap: 12px; font-size: 12.5px; }
+    input { width: 200px; }
+  }
 </style>
 </head>
 <body>
@@ -73,7 +92,7 @@
     <button class="linkbtn" onclick="hideRename()">отмена</button>
   </div>
   <div id="renameError" class="error" style="min-height:0"></div>
-  <div class="subtitle">Разбей все блоки! Платформа — мышью (или ←/→). Лови бонусы — но не пропусти мяч.</div>
+  <div class="subtitle">Разбей все блоки! Платформа — мышью, стрелками или пальцем. Лови бонусы — но не пропусти мяч.</div>
   <button class="btn" onclick="startGame()">ИГРАТЬ</button>
   <div class="panels">
     <div class="panel">
@@ -270,12 +289,34 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys[e.code] = false);
 canvas.addEventListener('mousedown', () => { if (state.running && !launched) launchBall(); });
 
+// сенсорное управление: палец двигает платформу, короткий тап запускает мяч
+const isTouch = matchMedia('(pointer: coarse)').matches;
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  touchStart = { x: t.clientX, time: performance.now() };
+  mouseX = t.clientX;
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX;
+}, { passive: false });
+canvas.addEventListener('touchend', () => {
+  if (!touchStart) return;
+  const quick = performance.now() - touchStart.time < 400;
+  const still = Math.abs((mouseX ?? touchStart.x) - touchStart.x) < 15;
+  if (state.running && !launched && quick && still) launchBall();
+  touchStart = null;
+});
+
 // ----- setup -----
 function buildLevel(n) {
   bricks = [];
-  const cols = 10, rows = Math.min(4 + n, 8);
+  const cols = W < 500 ? 6 : W < 800 ? 8 : 10;
+  const rows = Math.min(4 + n, 8);
   const margin = Math.min(60, W * 0.06);
-  const gap = 8;
+  const gap = W < 500 ? 6 : 8;
   const bw = (W - margin * 2 - gap * (cols - 1)) / cols;
   const bh = 26;
   const top = 80;
@@ -301,7 +342,7 @@ function resetPaddleAndBall() {
   launched = false;
 }
 function makeBall(x, y, angle) {
-  const speed = 380 + (state.level - 1) * 30;
+  const speed = (Math.min(W, H) < 600 ? 320 : 380) + (state.level - 1) * 30;
   return {
     x: x ?? W / 2, y: y ?? H - 80, r: 8,
     vx: angle !== undefined ? Math.cos(angle) * speed : 0,
@@ -570,7 +611,7 @@ function render() {
     ctx.fillStyle = 'rgba(230, 232, 255, 0.75)';
     ctx.font = '600 16px Segoe UI';
     ctx.textAlign = 'center';
-    ctx.fillText('Клик или Пробел — запустить мяч', W / 2, H - 110);
+    ctx.fillText(isTouch ? 'Тап — запустить мяч' : 'Клик или Пробел — запустить мяч', W / 2, H - 110);
   }
 
   ctx.textAlign = 'left';
