@@ -15,8 +15,6 @@ try { data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { /* пер
 function save() { fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2)); }
 
 // ----- утилиты -----
-const hashPassword = (password, salt) => crypto.scryptSync(password, salt, 32).toString('hex');
-
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -49,44 +47,32 @@ function leaderboard() {
 
 // ----- API -----
 async function handleApi(req, res, url) {
-  if (req.method === 'POST' && url === '/api/register') {
-    const { username, password } = await readBody(req);
-    if (typeof username !== 'string' || !/^[\wа-яА-ЯёЁ-]{3,20}$/u.test(username.trim()))
+  if (req.method === 'POST' && url === '/api/guest') {
+    let name;
+    do { name = 'Игрок-' + Math.floor(1000 + Math.random() * 9000); } while (data.users[name]);
+    data.users[name] = { history: [] };
+    const token = crypto.randomBytes(24).toString('hex');
+    data.tokens[token] = name;
+    save();
+    return json(res, 200, { token, username: name });
+  }
+
+  if (req.method === 'POST' && url === '/api/rename') {
+    const name = authUser(req);
+    if (!name) return json(res, 401, { error: 'Не авторизован' });
+    const { username } = await readBody(req);
+    const newName = String(username || '').trim();
+    if (!/^[\wа-яА-ЯёЁ-]{3,20}$/u.test(newName))
       return json(res, 400, { error: 'Имя: 3–20 символов (буквы, цифры, _ -)' });
-    if (typeof password !== 'string' || password.length < 4)
-      return json(res, 400, { error: 'Пароль: минимум 4 символа' });
-    const name = username.trim();
-    const key = name.toLowerCase();
-    if (Object.keys(data.users).some(u => u.toLowerCase() === key))
+    if (newName === name) return json(res, 200, { username: name });
+    const key = newName.toLowerCase();
+    if (Object.keys(data.users).some(u => u !== name && u.toLowerCase() === key))
       return json(res, 409, { error: 'Это имя уже занято' });
-    const salt = crypto.randomBytes(16).toString('hex');
-    data.users[name] = { salt, hash: hashPassword(password, salt), history: [] };
-    const token = crypto.randomBytes(24).toString('hex');
-    data.tokens[token] = name;
+    data.users[newName] = data.users[name];
+    delete data.users[name];
+    for (const [t, u] of Object.entries(data.tokens)) if (u === name) data.tokens[t] = newName;
     save();
-    return json(res, 200, { token, username: name });
-  }
-
-  if (req.method === 'POST' && url === '/api/login') {
-    const { username, password } = await readBody(req);
-    const name = Object.keys(data.users).find(u => u.toLowerCase() === String(username || '').trim().toLowerCase());
-    const u = name && data.users[name];
-    if (!u || typeof password !== 'string')
-      return json(res, 401, { error: 'Неверное имя или пароль' });
-    const hash = hashPassword(password, u.salt);
-    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(u.hash)))
-      return json(res, 401, { error: 'Неверное имя или пароль' });
-    const token = crypto.randomBytes(24).toString('hex');
-    data.tokens[token] = name;
-    save();
-    return json(res, 200, { token, username: name });
-  }
-
-  if (req.method === 'POST' && url === '/api/logout') {
-    const token = (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
-    delete data.tokens[token];
-    save();
-    return json(res, 200, { ok: true });
+    return json(res, 200, { username: newName });
   }
 
   if (req.method === 'GET' && url === '/api/me') {

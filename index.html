@@ -16,7 +16,7 @@
     color: #e8e8ff; text-align: center; z-index: 10; cursor: default;
     overflow-y: auto; padding: 30px 16px;
   }
-  .overlay.hidden { display: none; }
+  .hidden { display: none !important; }
   .title {
     font-size: 54px; font-weight: 800; letter-spacing: 5px;
     background: linear-gradient(90deg, #4df3ff, #b96bff, #ff5e8a);
@@ -64,23 +64,15 @@
 <body>
 <canvas id="game"></canvas>
 
-<div id="auth" class="overlay hidden">
-  <div class="title">NEON BREAKER</div>
-  <div class="subtitle">Войди или создай аккаунт — твои очки, история игр и рекорды будут сохраняться.</div>
-  <div class="form">
-    <input id="inUser" placeholder="Имя игрока" maxlength="20" autocomplete="username">
-    <input id="inPass" type="password" placeholder="Пароль" autocomplete="current-password">
-    <div id="authError" class="error"></div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">
-      <button class="btn" onclick="doAuth('/api/login')">ВОЙТИ</button>
-      <button class="btn btn2" onclick="doAuth('/api/register')">РЕГИСТРАЦИЯ</button>
-    </div>
-  </div>
-</div>
-
 <div id="menu" class="overlay hidden">
   <div class="title">NEON BREAKER</div>
   <div id="greet" class="greet"></div>
+  <div id="renameBox" class="form hidden" style="flex-direction:row;align-items:center">
+    <input id="inName" maxlength="20" placeholder="Новое имя" style="width:220px">
+    <button class="btn" style="padding:10px 22px;font-size:15px" onclick="doRename()">ОК</button>
+    <button class="linkbtn" onclick="hideRename()">отмена</button>
+  </div>
+  <div id="renameError" class="error" style="min-height:0"></div>
   <div class="subtitle">Разбей все блоки! Платформа — мышью (или ←/→). Лови бонусы — но не пропусти мяч.</div>
   <button class="btn" onclick="startGame()">ИГРАТЬ</button>
   <div class="panels">
@@ -99,7 +91,10 @@
     <span><b style="color:#ffd75e">●</b> замедление</span>
     <span><b style="color:#ff5e8a">♥</b> +1 жизнь</span>
   </div>
-  <button class="linkbtn" onclick="logout()">Выйти из аккаунта</button>
+  <div style="display:flex;gap:20px">
+    <button class="linkbtn" onclick="showRename()">✏️ Сменить имя</button>
+    <button class="linkbtn" onclick="newPlayer()">🔄 Новый игрок</button>
+  </div>
 </div>
 
 <div id="msg" class="overlay hidden">
@@ -145,31 +140,48 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-async function doAuth(path) {
-  const username = document.getElementById('inUser').value.trim();
-  const password = document.getElementById('inPass').value;
-  const errEl = document.getElementById('authError');
-  errEl.textContent = '';
-  try {
-    const r = await api(path, 'POST', { username, password });
-    token = r.token;
-    localStorage.setItem('nb_token', token);
-    document.getElementById('inPass').value = '';
-    document.getElementById('auth').classList.add('hidden');
-    showMenu();
-  } catch (e) { errEl.textContent = e.message; }
+async function ensureIdentity() {
+  if (token) {
+    try { currentUser = await api('/api/me'); return; }
+    catch (e) {
+      if (/соединения/.test(e.message)) throw e;
+      token = null;
+      localStorage.removeItem('nb_token');
+    }
+  }
+  const r = await api('/api/guest', 'POST', {});
+  token = r.token;
+  localStorage.setItem('nb_token', token);
+  currentUser = await api('/api/me');
 }
-document.getElementById('inPass').addEventListener('keydown', e => {
-  if (e.key === 'Enter') doAuth('/api/login');
+
+function showRename() {
+  document.getElementById('renameBox').classList.remove('hidden');
+  const input = document.getElementById('inName');
+  input.value = currentUser ? currentUser.username : '';
+  input.focus();
+  input.select();
+}
+function hideRename() {
+  document.getElementById('renameBox').classList.add('hidden');
+  document.getElementById('renameError').textContent = '';
+}
+async function doRename() {
+  const name = document.getElementById('inName').value.trim();
+  try {
+    await api('/api/rename', 'POST', { username: name });
+    hideRename();
+    showMenu();
+  } catch (e) { document.getElementById('renameError').textContent = e.message; }
+}
+document.getElementById('inName').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doRename();
 });
 
-function logout() {
-  api('/api/logout', 'POST').catch(() => {});
+async function newPlayer() {
   token = null; currentUser = null;
   localStorage.removeItem('nb_token');
-  document.getElementById('menu').classList.add('hidden');
-  document.getElementById('msg').classList.add('hidden');
-  document.getElementById('auth').classList.remove('hidden');
+  await init();
 }
 
 const fmtDate = iso => {
@@ -189,6 +201,7 @@ function renderLb(top, me) {
 async function showMenu() {
   document.getElementById('msg').classList.add('hidden');
   document.getElementById('menu').classList.remove('hidden');
+  hideRename();
   try {
     currentUser = await api('/api/me');
     document.getElementById('greet').innerHTML =
@@ -197,31 +210,26 @@ async function showMenu() {
       ? currentUser.history.slice(0, 5).map(h =>
           `<div class="row"><span>${fmtDate(h.date)} · ур. ${h.level}</span><span>${h.score}</span></div>`).join('')
       : '<div class="dim">Пока нет игр — сыграй первую!</div>';
-  } catch {
-    logout();
-    return;
+  } catch (e) {
+    document.getElementById('greet').textContent = e.message;
   }
   try {
     const lb = await api('/api/leaderboard');
-    document.getElementById('menuLb').innerHTML = renderLb(lb.top, currentUser.username);
+    document.getElementById('menuLb').innerHTML = renderLb(lb.top, currentUser && currentUser.username);
   } catch {
     document.getElementById('menuLb').innerHTML = '<div class="dim">Не удалось загрузить</div>';
   }
 }
 
 async function init() {
-  if (token) {
-    try {
-      currentUser = await api('/api/me');
-      showMenu();
-      return;
-    } catch (e) {
-      token = null;
-      localStorage.removeItem('nb_token');
-      if (/соединения/.test(e.message)) document.getElementById('authError').textContent = e.message;
-    }
+  try {
+    await ensureIdentity();
+  } catch (e) {
+    document.getElementById('menu').classList.remove('hidden');
+    document.getElementById('greet').textContent = e.message;
+    return;
   }
-  document.getElementById('auth').classList.remove('hidden');
+  showMenu();
 }
 
 async function submitScore() {
